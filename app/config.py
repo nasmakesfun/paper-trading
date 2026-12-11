@@ -24,6 +24,9 @@ class Config:
     db_path: str = "data/journal.db"
     binance_symbol: str = "BTCUSDT"
     coingecko_vs: str = "usd"
+    # Cloudflare Worker proxy for DexScreener/GeckoTerminal, which
+    # InstaBox cannot reach directly. Overridable via DATA_PROXY_URL.
+    data_proxy_url: str = "https://paper-trading-data-proxy.nasstock80.workers.dev"
 
 
 @dataclass
