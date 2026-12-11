@@ -29,14 +29,15 @@ bash /data/workspace/paper-trading/scripts/start.sh
 
 ## Yang sudah jalan
 
-- 6 modul: ingestion (Binance via ccxt public, CoinGecko, Birdeye, DexScreener stub), engine (slippage jujur, reject order >1% likuiditas, fee DEX/CEX, funding, likuidasi), portfolio (2 dompet virtual @1000 USDT), risk (batas posisi 20%, daily loss 100 USDT, kill switch, skor rug), journal (SQLite `data/journal.db`), backtest (walk-forward 3 fold + fragility test).
+- 6 modul: ingestion (Binance via ccxt public, CoinGecko, Birdeye, DexScreener via proxy Worker), engine (slippage jujur, reject order >1% likuiditas, fee DEX/CEX, funding, likuidasi), portfolio (2 dompet virtual @1000 USDT), risk (batas posisi 20%, daily loss 100 USDT, kill switch, skor rug), journal (SQLite `data/journal.db`), backtest (walk-forward 3 fold + fragility test).
+- Data proxy DexScreener/GeckoTerminal LIVE 2026-12-11 ~09:19 WIB: Worker `paper-trading-data-proxy`, URL https://paper-trading-data-proxy.nasstock80.workers.dev, `GET /health` = 200. Ingestion `get_dexscreener_price` dan `get_dexscreener_token_pairs` sudah pakai proxy ini (`config.data_proxy_url`, bisa di-override env `DATA_PROXY_URL`). Terverifikasi lokal: token pairs WSOL return 30 pair, top SOL/USDC $58.12 likuiditas $14.1M; harga pair SOL/USDC $58.20 likuiditas $102,671.
 - Strategi: `meme_momentum_rugfilter`, `futures_trend`.
 - Dashboard Streamlit: portofolio, equity curve, statistik, tabel trade/rejection, harga live, demo trade, panel backtest, kill switch.
 - Test: `python3 -m py_compile app/*.py tests/*.py` OK, `python3 tests/test_smoke.py` passed (lokal dan di mesin).
 
 ## Yang masih stub / batasan
 
-- DexScreener tidak bisa dijangkau dari InstaBox (DNS gagal). Meme coin pakai CoinGecko/Birdeye dulu; `proxy-worker.js` belum di-deploy, bukan blocker.
+- DexScreener langsung tetap tidak bisa dijangkau dari InstaBox (DNS gagal); sekarang lewat proxy Worker di atas. Catatan rate limit: DexScreener sempat return 429 sekali saat tes, retry berhasil, itu rate limit transient upstream, bukan bug. GeckoTerminal via proxy return 429 upstream CoinGecko, itu batasan upstream, bukan blocker.
 - Portfolio long-only; futures short hanya di level engine (`check_liquidation` handle short).
 - Backtest: tiap fold strategi dipanggil sekali, jadi tiap fold maksimal 1 trade; butuh strategi multi-sinyal untuk hasil walk-forward yang bermakna.
 - Walk-forward butuh 51 bar untuk `futures_trend`; panel backtest fetch 300 klines.
