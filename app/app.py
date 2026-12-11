@@ -171,9 +171,22 @@ def _demo_trade(portfolio, risk):
         return
     pos = portfolio.positions.get(symbol)
     avg_price = pos["avg_price"] if pos else 0.0
+    pos_side = pos["side"] if pos else None
     try:
-        fill = portfolio.buy(market, quote, qty) if side == "buy" \
-            else portfolio.sell(market, quote, qty)
+        if market == "futures" and side == "buy" and pos_side == "short":
+            fill = portfolio.close_short(market, quote, qty)
+            trade_side, closed = "short", True
+            pnl = (avg_price - fill.fill_price) * qty - fill.fee_usdt
+        elif market == "futures" and side == "sell" and pos_side != "long":
+            fill = portfolio.open_short(market, quote, qty)
+            trade_side, closed, pnl = "short", False, 0.0
+        elif side == "buy":
+            fill = portfolio.buy(market, quote, qty)
+            trade_side, closed, pnl = "buy", False, 0.0
+        else:
+            fill = portfolio.sell(market, quote, qty)
+            trade_side, closed = "buy", True
+            pnl = (fill.fill_price - avg_price) * qty - fill.fee_usdt
     except Exception as exc:
         st.error(f"Portfolio error: {exc}")
         return
@@ -181,14 +194,13 @@ def _demo_trade(portfolio, risk):
         st.error(f"Rejected: {fill.reject_reason}")
         _record_rejection(market, symbol, fill.reject_reason)
         return
-    pnl = (fill.fill_price - avg_price) * qty - fill.fee_usdt if side == "sell" else 0.0
     try:
         journal.record_trade(CFG, Trade(
-            market=market, symbol=symbol, side=side, qty=qty,
+            market=market, symbol=symbol, side=trade_side, qty=qty,
             entry_price=fill.fill_price, entry_time=_now(),
             pnl_usdt=pnl, fee_usdt=fill.fee_usdt,
             slippage_pct=fill.slippage_pct, reason="demo trade",
-            status="open" if side == "buy" else "closed",
+            status="closed" if closed else "open",
         ))
     except Exception as exc:
         st.error(f"Could not record trade: {exc}")
