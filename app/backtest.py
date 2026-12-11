@@ -22,6 +22,13 @@ from .engine import apply_funding
 from .portfolio import Portfolio
 from .risk import RiskManager
 
+BTC_LIQUIDITY_USDT = 10_000_000.0
+
+# BTCUSDT perps are deep: use a large known liquidity so the engine
+# charges its base ~0.5% slippage. The default Quote liquidity of 0
+# means "unknown, treat as microcap" and would charge 7% per fill,
+# which is wrong for BTC and silently eats ~14% per round trip.
+
 
 def _close_at(df, row: int) -> float:
     return float(df.iloc[row]["close"])
@@ -93,7 +100,7 @@ def _run_slice(df_slice, strategy_fn, cfg: Config, funding_rate: float = 0.0,
             open_trade.funding_usdt = 0.0
             fill_price = price
         elif open_trade.side == "buy":
-            quote = Quote(symbol=symbol, price=price)
+            quote = Quote(symbol=symbol, price=price, liquidity_usdt=BTC_LIQUIDITY_USDT, source="binance")
             fill = portfolio.sell("futures", quote, qty)
             if fill.rejected:
                 return
@@ -105,7 +112,7 @@ def _run_slice(df_slice, strategy_fn, cfg: Config, funding_rate: float = 0.0,
             fill_price = fill.fill_price
             open_trade.fee_usdt += fill.fee_usdt
         else:  # short
-            quote = Quote(symbol=symbol, price=price)
+            quote = Quote(symbol=symbol, price=price, liquidity_usdt=BTC_LIQUIDITY_USDT, source="binance")
             fill = portfolio.close_short(
                 "futures", quote, qty,
                 funding_rate=funding_rate, hours_held=hours,
@@ -138,7 +145,7 @@ def _run_slice(df_slice, strategy_fn, cfg: Config, funding_rate: float = 0.0,
         ok, why = risk.check_order("futures", notional, equity)
         if not ok:
             return
-        quote = Quote(symbol=symbol, price=price)
+        quote = Quote(symbol=symbol, price=price, liquidity_usdt=BTC_LIQUIDITY_USDT, source="binance")
         if side == "buy":
             fill = portfolio.buy("futures", quote, qty)
         else:
