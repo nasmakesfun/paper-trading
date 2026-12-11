@@ -12,7 +12,7 @@
 //
 // Usage from the InstaBox app (instead of calling the blocked hosts directly):
 //   GET https://<worker>/dexscreener/latest/dex/pairs/solana/<pairAddress>
-//   GET https://<worker>/dexscreener/token-pairs/solana/<tokenAddress>
+//   GET https://<worker>/dexscreener/token-pairs/v1/solana/<tokenAddress>
 //   GET https://<worker>/geckoterminal/networks/solana/pools/<poolAddress>
 //   GET https://<worker>/health
 
