@@ -5,11 +5,12 @@ a made up price. Results are cached in memory for 60 seconds.
 """
 from __future__ import annotations
 
+import os
 import time
 
 import requests
 
-from .config import Quote
+from .config import DEFAULT_CONFIG, Quote
 
 _CACHE: dict[str, tuple[float, object]] = {}
 TTL_SECONDS = 60.0
@@ -163,11 +164,81 @@ def get_meme_price_birdeye(mint: str) -> Quote | None:
     return quote
 
 
-def get_dexscreener_price(pair_address: str) -> tuple[Quote | None, str]:
-    """DexScreener lookup, currently a stub that returns no data.
+def _proxy_base() -> str:
+    return os.environ.get("DATA_PROXY_URL", DEFAULT_CONFIG.data_proxy_url).rstrip("/")
 
-    DexScreener cannot be reached from InstaBox, so this returns None
-    plus the reason instead of a fake quote. A Cloudflare Worker proxy
-    will replace this stub later.
+
+def _quote_from_pair(pair: dict) -> Quote | None:
+    price = (pair.get("priceUsd") or pair.get("priceNative"))
+    if price is None:
+        return None
+    base = pair.get("baseToken") or {}
+    quote = pair.get("quoteToken") or {}
+    liquidity = pair.get("liquidity") or {}
+    volume = pair.get("volume") or {}
+    return Quote(
+        symbol=f"{base.get('symbol', '')}/{quote.get('symbol', '')}".strip("/"),
+        price=float(price),
+        liquidity_usdt=float(liquidity.get("usd") or 0.0),
+        volume_24h_usdt=float(volume.get("h24") or 0.0),
+        source="dexscreener-via-proxy",
+    )
+
+
+def get_dexscreener_price(pair_address: str) -> tuple[Quote | None, str]:
+    """DexScreener lookup for one pair, via the Cloudflare Worker proxy.
+
+    The proxy runs on Cloudflare's edge and fetches DexScreener from
+    there, because InstaBox cannot resolve DexScreener directly.
+    Returns (Quote, "") on success, or (None, reason) on any failure,
+    never a made up price.
     """
-    return None, DEXSCREENER_UNAVAILABLE
+    cache_key = f"dexscreener:pair:{pair_address}"
+    hit = _cached(cache_key)
+    if hit is not None:
+        return hit  # type: ignore[return-value]
+    try:
+        resp = requests.get(
+            f"{_proxy_base()}/dexscreener/latest/dex/pairs/solana/{pair_address}",
+            timeout=15,
+        )
+        resp.raise_for_status()
+        pairs = resp.json().get("pairs") or []
+    except Exception as exc:
+        return None, f"unavailable: proxy DexScreener error: {exc}"
+    if not pairs:
+        return None, "unavailable: DexScreener returned no pair for this address"
+    quote = _quote_from_pair(pairs[0])
+    if quote is None:
+        return None, "unavailable: DexScreener pair had no price"
+    result = (quote, "")
+    _store(cache_key, result)
+    return result
+
+
+def get_dexscreener_token_pairs(token_address: str) -> tuple[list[Quote], str]:
+    """All DexScreener pairs for a token mint, via the proxy.
+
+    Uses the v1 token-pairs endpoint. Returns (quotes, "") sorted by
+    liquidity descending, or ([], reason) on failure.
+    """
+    cache_key = f"dexscreener:token:{token_address}"
+    hit = _cached(cache_key)
+    if hit is not None:
+        return hit  # type: ignore[return-value]
+    try:
+        resp = requests.get(
+            f"{_proxy_base()}/dexscreener/token-pairs/v1/solana/{token_address}",
+            timeout=15,
+        )
+        resp.raise_for_status()
+        pairs = resp.json()
+    except Exception as exc:
+        return [], f"unavailable: proxy DexScreener error: {exc}"
+    if not isinstance(pairs, list) or not pairs:
+        return [], "unavailable: DexScreener returned no pairs for this token"
+    quotes = [q for q in (_quote_from_pair(p) for p in pairs) if q is not None]
+    quotes.sort(key=lambda q: q.liquidity_usdt, reverse=True)
+    result = (quotes, "")
+    _store(cache_key, result)
+    return result
